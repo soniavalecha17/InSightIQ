@@ -1,0 +1,83 @@
+backend/
+├── alembic/
+│   ├── versions/
+│   ├── env.py
+│   └── script.py.mako
+├── core/
+│   ├── __init__.py
+│   ├── config.py
+│   ├── security.py
+│   └── dependencies.py
+├── database/
+│   ├── __init__.py
+│   ├── base.py
+│   └── session.py
+├── llm/
+│   ├── __init__.py
+│   ├── ai_analyst.py
+│   ├── embeddings.py
+│   ├── rag_pipeline.py
+│   └── vector_store.py
+├── models/
+│   ├── __init__.py
+│   ├── conversation.py
+│   ├── dataset.py
+│   ├── message.py
+│   ├── report.py
+│   └── user.py
+├── routers/
+│   ├── __init__.py
+│   ├── admin.py
+│   ├── analyst.py
+│   ├── analytics.py
+│   ├── automl.py
+│   ├── datasets.py
+│   ├── reports.py
+│   └── users.py
+├── schemas/
+│   ├── __init__.py
+│   ├── analyst.py
+│   ├── analytics.py
+│   ├── automl.py
+│   ├── dataset.py
+│   ├── report.py
+│   └── user.py
+├── services/
+│   ├── __init__.py
+│   ├── admin_service.py
+│   ├── automl_engine.py
+│   ├── dataset_service.py
+│   ├── report_service.py
+│   ├── user_service.py
+│   └── analytics/
+│       ├── __init__.py
+│       ├── cleaner.py
+│       ├── insight_engine.py
+│       ├── loader.py
+│       ├── profiler.py
+│       ├── query_engine.py
+│       ├── statistics.py
+│       └── visualizations.py
+├── tests/
+│   ├── __init__.py
+│   ├── test_analyst.py
+│   ├── test_automl.py
+│   ├── test_insight_engine.py
+│   ├── test_profiler.py
+│   ├── test_routes.py
+│   └── test_user.py
+├── utils/
+│   ├── __init__.py
+│   ├── file_utils.py
+│   └── validators.py
+├── data/
+│   ├── samples/
+│   └── uploads/
+├── outputs/
+├── .env
+├── .gitignore
+├── .python-version
+├── alembic.ini
+├── main.py
+├── pyproject.toml
+└── README.md

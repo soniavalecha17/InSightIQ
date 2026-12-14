@@ -1,0 +1,56 @@
+frontend/
+├── public/
+├── src/
+│   ├── api/
+│   │   ├── adminApi.js
+│   │   ├── analystApi.js
+│   │   ├── analyticsApi.js
+│   │   ├── authApi.js
+│   │   ├── automlApi.js
+│   │   ├── datasetsApi.js
+│   │   ├── httpClient.js
+│   │   └── reportsApi.js
+│   ├── components/
+│   │   ├── auth/
+│   │   │   ├── LoginForm.jsx
+│   │   │   ├── ProtectedRoute.jsx
+│   │   │   └── RegisterForm.jsx
+│   │   ├── common/                   # Add files gradually as reusable UI needs arise
+│   │   │   ├── Button.jsx
+│   │   │   ├── Loader.jsx
+│   │   │   ├── Modal.jsx
+│   │   │   └── StatCard.jsx
+│   │   ├── layout/
+│   │   │   ├── Navbar.jsx
+│   │   │   └── Sidebar.jsx
+│   │   └── tabs/
+│   │       ├── AiAnalystTab.jsx
+│   │       ├── AutoMlTab.jsx
+│   │       ├── ColumnRolesTab.jsx
+│   │       ├── DataCleaningTab.jsx
+│   │       ├── DatasetIntelligenceTab.jsx
+│   │       ├── DatasetPreviewTab.jsx
+│   │       ├── KeyInsightsTab.jsx
+│   │       ├── ReportsTab.jsx
+│   │       ├── StatisticsTab.jsx
+│   │       └── VisualizationsTab.jsx
+│   ├── context/
+│   │   ├── AuthContext.jsx
+│   │   └── DatasetContext.jsx
+│   ├── hooks/
+│   │   ├── useAuth.js
+│   │   └── useDataset.js
+│   ├── pages/
+│   │   ├── AdminDashboardPage.jsx
+│   │   ├── DashboardPage.jsx
+│   │   ├── LoginPage.jsx
+│   │   ├── ProfilePage.jsx
+│   │   └── WorkspacePage.jsx
+│   ├── App.jsx
+│   ├── index.css
+│   └── main.jsx
+├── .env
+├── .gitignore
+├── index.html
+├── package.json
+└── README.md

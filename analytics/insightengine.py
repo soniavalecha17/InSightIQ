@@ -2,6 +2,7 @@ import pandas as pd
 import numpy as np
 import logging
 import os
+import re
 from groq import Groq
 
 logger = logging.getLogger(__name__)
@@ -11,7 +12,7 @@ class InsightEngine:
     Dataset-independent InsightEngine implementing a strict 3-layer architecture:
     1. Deterministic Pandas calculations, advanced column role classification, and data profiling.
     2. Structured insight categories (Overview, Quality, Categorical Patterns, Numerical Analysis, Category Comparisons).
-    3. Groq narrative synthesis with strict ordered heading validation and verified facts.
+    3. Groq narrative synthesis with strict ordered heading validation, valid sample sizes, and pre-formatted verified facts.
     """
     def __init__(self, df: pd.DataFrame, api_key: str = None):
         self.df = df.copy()
@@ -172,19 +173,19 @@ class InsightEngine:
             "revenue", "quantity", "score", "days", "waiting"
         ]
         
-        best_col = numerical_cols[0]
+        best_col = None
         best_score = float("-inf")
         
         for col in numerical_cols:
             col_lower = col.lower()
             series = pd.to_numeric(self.df[col], errors="coerce").dropna()
             if series.nunique() <= 2:
-                continue # Skip binary-like numerical columns
+                continue
                 
             score = 0
             if any(pk in col_lower for pk in preferred_keywords):
                 score += 20
-            score += min(series.nunique(), 10) # prefer higher cardinality measurements
+            score += min(series.nunique(), 10)
             
             if score > best_score:
                 best_score = score
@@ -204,7 +205,7 @@ class InsightEngine:
         if not primary_cat:
             return comparisons
 
-        # 1. Binary Group Comparisons (e.g. cancellation rates across hotel types / market segments)
+        # 1. Binary Group Comparisons
         binary_comparisons = {}
         for target_bin in binary_cols[:2]:
             norm_series, mapping_desc = self.normalize_binary(self.df[target_bin])
@@ -296,8 +297,63 @@ class InsightEngine:
 
         return comparisons
 
+    def analyze_correlations(self, column_roles: dict) -> dict:
+        """
+        Phase 3.2: Calculate Pearson correlation matrix for suitable numerical columns,
+        ranking using unrounded values and recording pairwise sample sizes (n).
+        """
+        numerical_cols = [
+            col for col, ctype in column_roles.items() 
+            if ctype == "numerical" and self.df[col].nunique(dropna=True) > 2
+        ]
+
+        correlation_data = {
+            "matrix": {},
+            "strongest_positive": [],
+            "strongest_negative": []
+        }
+
+        if len(numerical_cols) < 2:
+            return correlation_data
+
+        num_df = self.df[numerical_cols].select_dtypes(include="number")
+        num_df = num_df.loc[:, num_df.nunique() > 1]
+        if num_df.shape[1] < 2:
+            return correlation_data
+
+        corr_matrix_raw = num_df.corr(method="pearson")
+
+        pairs = []
+        cols = corr_matrix_raw.columns
+        for i in range(len(cols)):
+            for j in range(i + 1, len(cols)):
+                col1, col2 = cols[i], cols[j]
+                val = corr_matrix_raw.iloc[i, j]
+                if pd.notna(val):
+                    valid_obs = int(num_df[[col1, col2]].dropna().shape[0])
+                    pairs.append((col1, col2, val, valid_obs))
+
+        if pairs:
+            pairs.sort(key=lambda x: x[2], reverse=True)
+            pos_pairs = [p for p in pairs if p[2] > 0.3]
+            neg_pairs = [p for p in pairs if p[2] < -0.3]
+            neg_pairs.sort(key=lambda x: x[2])
+
+            correlation_data["strongest_positive"] = [
+                {"var1": p[0], "var2": p[1], "coefficient": f"{float(p[2]):.2f}", "valid_observations": p[3]}
+                for p in pos_pairs[:3]
+            ]
+            correlation_data["strongest_negative"] = [
+                {"var1": p[0], "var2": p[1], "coefficient": f"{float(p[2]):.2f}", "valid_observations": p[3]}
+                for p in neg_pairs[:3]
+            ]
+
+        correlation_data["matrix"] = corr_matrix_raw.round(2).to_dict()
+
+        return correlation_data
+
     def compute_deterministic_facts(self) -> dict:
-        """Layer 1: Deterministic calculations mapped to insight categories."""
+        """Layer 1: Deterministic calculations mapped to insight categories with pre-formatted rounded strings."""
         rows, cols = self.df.shape
         total_cells = rows * cols
         column_roles = self.detect_column_roles()
@@ -309,18 +365,18 @@ class InsightEngine:
         }
 
         total_missing = int(self.df.isna().sum().sum())
-        missing_pct = round((total_missing / total_cells) * 100, 2) if total_cells > 0 else 0.0
+        missing_pct = f"{(total_missing / total_cells) * 100:.2f}%" if total_cells > 0 else "0.00%"
         
         column_completeness = []
         for col in self.df.columns:
             missing_cnt = int(self.df[col].isna().sum())
-            missing_p = round((missing_cnt / rows) * 100, 2) if rows > 0 else 0.0
-            complete_p = round(100.0 - missing_p, 2)
+            missing_p = f"{(missing_cnt / rows) * 100:.2f}%" if rows > 0 else "0.00%"
+            complete_p = f"{100.0 - float(missing_p.replace('%','')):.2f}%"
             column_completeness.append({
                 "column": col,
                 "missing_count": missing_cnt,
-                "missing_percentage": f"{missing_p:.2f}%",
-                "complete_percentage": f"{complete_p:.2f}%"
+                "missing_percentage": missing_p,
+                "complete_percentage": complete_p
             })
         
         sorted_completeness = sorted(column_completeness, key=lambda x: x["missing_count"], reverse=True)
@@ -331,7 +387,7 @@ class InsightEngine:
 
         data_quality = {
             "total_missing_cells": total_missing,
-            "total_missing_percentage": f"{missing_pct:.2f}%",
+            "total_missing_percentage": missing_pct,
             "top_missing_columns": top_missing_details,
             "constant_columns": constant_columns,
             "exact_duplicate_rows": exact_dupes
@@ -344,16 +400,15 @@ class InsightEngine:
             if not vc.empty:
                 top_name = str(vc.index[0])
                 top_count = int(vc.iloc[0])
-                top_pct = round((top_count / rows) * 100, 2) if rows > 0 else 0.0
+                top_pct = f"{(top_count / rows) * 100:.2f}%" if rows > 0 else "0.00%"
                 categorical_patterns = {
                     "column": primary_cat,
                     "top_category": top_name,
                     "count": top_count,
-                    "percentage": f"{top_pct:.2f}%",
+                    "percentage": top_pct,
                     "unique_categories": int(vc.count())
                 }
 
-        # Select a proper continuous numerical column for numerical/outlier analysis (Priority 1)
         primary_num = self.select_best_continuous_numerical_column(column_roles)
         numerical_summaries = {}
         outlier_summaries = {}
@@ -361,14 +416,10 @@ class InsightEngine:
         if primary_num:
             series = pd.to_numeric(self.df[primary_num], errors="coerce").dropna()
             if len(series) > 0:
-                mean_val = round(float(series.mean()), 2)
-                median_val = round(float(series.median()), 2)
+                mean_val = f"{float(series.mean()):.2f}"
+                median_val = f"{float(series.median()):.2f}"
                 std_value = series.std()
-                std_val = (
-                    round(float(std_value), 2)
-                    if pd.notna(std_value)
-                    else None
-                )
+                std_val = f"{float(std_value):.2f}" if pd.notna(std_value) else "None"
                 
                 numerical_summaries[primary_num] = {
                     "mean": mean_val,
@@ -384,16 +435,15 @@ class InsightEngine:
                     upper_bound = q3 + 1.5 * iqr
                     outliers = series[(series < lower_bound) | (series > upper_bound)]
                     outlier_count = int(outliers.count())
-                    outlier_pct = round((outlier_count / len(series)) * 100, 2)
+                    outlier_pct = f"{(outlier_count / len(series)) * 100:.2f}%"
                     outlier_summaries[primary_num] = {
                         "method": "Interquartile Range (IQR)",
                         "count": outlier_count,
-                        "percentage": f"{outlier_pct:.2f}%"
+                        "percentage": outlier_pct
                     }
                 else:
                     outlier_summaries[primary_num] = {"method": "IQR", "count": 0, "percentage": "0.00%", "note": "IQR is zero"}
 
-        # Business Insights with dynamic positive outcome definition
         binary_cols = [
             col for col, role in column_roles.items()
             if role == "binary"
@@ -408,7 +458,7 @@ class InsightEngine:
             pos_count = int((norm_clean == 1).sum())
             neg_count = int((norm_clean == 0).sum())
             total_valid = len(norm_clean)
-            rate = round((pos_count / total_valid) * 100, 2)
+            rate = f"{(pos_count / total_valid) * 100:.2f}%"
             
             normalized_values = (
                 original_series.dropna()
@@ -431,11 +481,12 @@ class InsightEngine:
                 "positive_count": pos_count,
                 "negative_count": neg_count,
                 "total_valid_records": total_valid,
-                "value_1_rate_percentage": f"{rate:.2f}%",
-                "median": float(norm_clean.median())
+                "value_1_rate_percentage": rate,
+                "median": f"{float(norm_clean.median()):.2f}"
             }
 
         category_comparisons = self.analyze_category_comparisons(column_roles)
+        correlations = self.analyze_correlations(column_roles)
 
         return {
             "dataset_overview": overview,
@@ -444,13 +495,14 @@ class InsightEngine:
             "numerical_summaries": numerical_summaries,
             "outlier_summaries": outlier_summaries,
             "business_insights": business_insights,
-            "category_comparisons": category_comparisons
+            "category_comparisons": category_comparisons,
+            "correlations": correlations
         }
 
     def generate_insight_narratives(self, facts: dict) -> list:
-        """Layer 3: Send verified facts to Groq with strict sequential ordered heading validation and formatting rules."""
+        """Layer 3: Send pre-formatted verified facts to Groq with strict sequential ordered heading validation and regex post-processing rounding."""
         prompt = f"""
-        You are a senior data analyst. Based strictly on the following verified computational facts, generate exactly 5 distinct professional insight cards corresponding to these exact category headers in sequential order:
+        You are a senior data analyst. Based strictly on the following verified computational facts (which already have numbers pre-formatted to two decimal places), generate exactly 5 distinct professional insight cards corresponding to these exact category headers in sequential order:
         1. Dataset Overview
         2. Data Quality
         3. Categorical Patterns
@@ -461,14 +513,14 @@ class InsightEngine:
         {facts}
 
         Rules:
-        - Strict Accuracy & Formatting: Use exact numbers provided. Format all percentages and numerical values consistently to exactly two decimal places (e.g., 37.04% instead of raw unformatted decimals). Never perform outlier assessment on binary columns; outlier assessment must target continuous numerical columns.
+        - Strict Accuracy & Formatting: Use the exact pre-formatted numbers provided. Never expand numbers or percentages into long unformatted floating-point decimals.
+        - Non-Causal Policy: Treat correlations strictly as linear associations, never claiming causation without supporting evidence.
         - Required Ordered Prefixes: Each card must start strictly with these prefixes in this exact order:
           1) '📊 Dataset Overview — '
           2) '📊 Data Quality — '
           3) '📊 Categorical Patterns — '
           4) '📊 Numerical Analysis & Outliers — '
           5) '📊 Category Comparisons & Business Insights — '
-        - Grounded & Cautious: Distinguish measured results from recommendations. Avoid claiming causation without supporting evidence. Do not invent explanations.
         """
 
         required_prefixes = [
@@ -488,6 +540,9 @@ class InsightEngine:
             text = response.choices[0].message.content
             
             if text:
+                # Post-process safety net: force any long floating-point decimal to 2 decimal places
+                text = re.sub(r'\b\d+\.\d{3,}\b', lambda m: f"{float(m.group(0)):.2f}", text)
+                
                 lines = [
                     line.strip()
                     for line in text.splitlines()
@@ -543,13 +598,14 @@ class InsightEngine:
         except Exception as e:
             logger.exception("Groq API call failed")
 
-        # Comprehensive deterministic fallback matching the 5 verified categories in exact order
+        # Comprehensive deterministic fallback using pre-formatted string values
         overview = facts.get("dataset_overview", {})
         quality = facts.get("data_quality", {})
         cat = facts.get("categorical_patterns", {})
         num = facts.get("numerical_summaries", {})
         outliers = facts.get("outlier_summaries", {})
         comp = facts.get("category_comparisons", {})
+        corr = facts.get("correlations", {})
         
         top_miss = quality.get('top_missing_columns', [])
         missing_cols_str = ", ".join([f"{item['column']} ({item['missing_percentage']})" for item in top_miss]) if top_miss else "None"
@@ -559,17 +615,30 @@ class InsightEngine:
             num_stat = num[primary_num_key]
             outlier_stat = outliers.get(primary_num_key, {})
             num_text = (
-                f"Continuous variable '{primary_num_key}' has a mean of {num_stat['mean']:.2f}, "
-                f"median of {num_stat['median']:.2f}, and logged {outlier_stat.get('count', 0):,} IQR outliers "
+                f"Continuous variable '{primary_num_key}' has a mean of {num_stat['mean']}, "
+                f"median of {num_stat['median']}, and logged {outlier_stat.get('count', 0):,} IQR outliers "
                 f"({outlier_stat.get('percentage', '0.00%')})."
             )
         else:
             num_text = "No suitable continuous numerical columns available for statistical analysis."
 
+        corr_text = ""
+        strong_pos = corr.get("strongest_positive", [])
+        strong_neg = corr.get("strongest_negative", [])
+        corr_parts = []
+        if strong_pos:
+            top_p = strong_pos[0]
+            corr_parts.append(f"strongest positive linear association between '{top_p['var1']}' and '{top_p['var2']}' (r = {top_p['coefficient']}, n = {top_p['valid_observations']:,})")
+        if strong_neg:
+            top_n = strong_neg[0]
+            corr_parts.append(f"strongest negative linear association between '{top_n['var1']}' and '{top_n['var2']}' (r = {top_n['coefficient']}, n = {top_n['valid_observations']:,})")
+        
+        if corr_parts:
+            corr_text = f" Pearson linear analysis shows {'; '.join(corr_parts)} (note: linear association is not causation)."
+
         comp_text = "No suitable group comparisons available."
         comparison_parts = []
         
-        # Binary outcome comparisons (e.g., cancellation rates across groups)
         binary_comparisons = comp.get("binary_group_comparison", {})
         for target_column, bg in binary_comparisons.items():
             res_str = ", ".join(
@@ -581,7 +650,6 @@ class InsightEngine:
                 f"across '{bg['group_column']}': {res_str}."
             )
             
-        # Numerical group comparisons
         numerical_comparisons = comp.get("numerical_group_comparisons", {})
         for target_column, comparison in numerical_comparisons.items():
             res_str = ", ".join(
@@ -608,8 +676,8 @@ class InsightEngine:
 
         return [
             f"💡 📊 Dataset Overview — The dataset contains {overview.get('rows', 0):,} rows and {overview.get('columns', 0)} columns ({overview.get('total_cells', 0):,} total cells).",
-            f"💡 📊 Data Quality — Found {quality.get('total_missing_cells', 0):,} missing cells ({quality.get('total_missing_percentage', '0.00%')}), {quality.get('exact_duplicate_rows', 0):,} exact duplicate rows, and constant columns: {', '.join(quality.get('constant_columns', [])) or 'None'}. Columns with missing values: {missing_cols_str}.",
+            f"💡 📊 Data Quality — Found {quality.get('total_missing_cells', 0):,} missing cells ({quality.get('total_missing_percentage')}), {quality.get('exact_duplicate_rows', 0):,} exact duplicate rows, and constant columns: {', '.join(quality.get('constant_columns', [])) or 'None'}. Columns with missing values: {missing_cols_str}.",
             f"💡 📊 Categorical Patterns — {cat_text}",
-            f"💡 📊 Numerical Analysis & Outliers — {num_text}",
+            f"💡 📊 Numerical Analysis & Outliers — {num_text}{corr_text}",
             f"💡 📊 Category Comparisons & Business Insights — {comp_text} Compare sample sizes and group distributions before drawing conclusions."
         ]
