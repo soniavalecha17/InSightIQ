@@ -1,30 +1,62 @@
+
+# ==========================================
 # Python / Virtual Environments
+# ==========================================
 venv/
+backend/venv/
+.venv/
+env/
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
-.venv/
-env/
 
+# ==========================================
+# Environment Variables / Secrets
+# ==========================================
+.env
+.env.*
+!.env.example
+
+# ==========================================
 # Jupyter Notebook Checkpoints
+# ==========================================
 .ipynb_checkpoints/
 */.ipynb_checkpoints/*
 
-# IDE / Editor specific files
+# ==========================================
+# IDE / Editor Specific Files
+# ==========================================
 .vscode/
 .idea/
 *.swp
 *.swo
 
+# ==========================================
 # OS Generated Files
+# ==========================================
 Thumbs.db
 .DS_Store
 
-# Output or Generated Visualizations (if your code saves charts locally)
-outputs/
-*.png
-*.jpg
-*.pdf
+/outputs/
 
-.env
+
+# ==========================================
+# Python Build / Distribution
+# ==========================================
+build/
+dist/
+*.egg-info/
+
+# ==========================================
+# Testing / Coverage
+# ==========================================
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ==========================================
+# Frontend Dependencies / Build
+# ==========================================
+node_modules/
+frontend/dist/
